@@ -1,0 +1,6 @@
+{
+  "name": "Auto Cache Cleaner Studio",
+  "description": "Interactive Android simulator, completed Kotlin source code studio, and APK build package generator for Auto Cache Cleaner.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

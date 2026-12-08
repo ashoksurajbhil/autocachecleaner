@@ -1,0 +1,2 @@
+-keep class com.ashok.autocachecleaner.** { *; }
+-dontwarn com.ashok.autocachecleaner.**

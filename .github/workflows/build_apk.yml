@@ -1,0 +1,84 @@
+name: Build Signed Release Android APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle 8.7
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Prepare Release Keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS_SECRET: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          STORE_FILE="app/release-keystore.jks"
+          RESOLVED_STORE_PASS="${STORE_PASS:-AutoCacheRelease2026!}"
+          RESOLVED_KEY_ALIAS="${KEY_ALIAS_SECRET:-autocache_release}"
+          RESOLVED_KEY_PASS="${KEY_PASS:-AutoCacheRelease2026!}"
+
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            echo "$KEYSTORE_BASE64" | base64 --decode > "$STORE_FILE"
+            echo "Decoded release keystore from repository secret."
+          else
+            rm -f "$STORE_FILE"
+            keytool -genkeypair -v \
+              -storetype PKCS12 \
+              -keystore "$STORE_FILE" \
+              -alias "$RESOLVED_KEY_ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$RESOLVED_STORE_PASS" \
+              -keypass "$RESOLVED_KEY_PASS" \
+              -dname "CN=AutoCacheCleaner, OU=Mobile, O=Ashok, L=India, ST=IN, C=IN"
+            echo "Generated fresh PKCS12 release keystore at $STORE_FILE."
+          fi
+
+          echo "RELEASE_STORE_FILE=$STORE_FILE" >> "$GITHUB_ENV"
+          echo "RELEASE_STORE_PASSWORD=$RESOLVED_STORE_PASS" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=$RESOLVED_KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_PASSWORD=$RESOLVED_KEY_PASS" >> "$GITHUB_ENV"
+
+      - name: Build Signed Release APK
+        run: gradle assembleRelease --stacktrace
+
+      - name: Verify Signed Release APK
+        run: |
+          APK_PATH="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK_PATH" ]; then
+            echo "Expected signed APK not found at $APK_PATH"
+            ls -la app/build/outputs/apk/release/ || true
+            exit 1
+          fi
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose "$APK_PATH"
+          fi
+          ls -lh "$APK_PATH"
+
+      - name: Upload Signed Release APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AutoCacheCleaner-signed-release-apk
+          path: app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
